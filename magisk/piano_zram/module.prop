@@ -1,6 +1,6 @@
 id=piano_zram
 name=MI Piano 系统调优 + 压缩算法升级
-version=v2.1
-versionCode=210
+version=v2.2.1
+versionCode=221
 author=Codex
-description=OS4.0.4.0.XOBCN + zstd 1.5.7 + lz4 1.10.0（可选保持系统默认算法）
+description=OS4.0.4.0.XOBCN + zstd 1.6.0 + lz4 1.11.1（可选保持系统默认算法）

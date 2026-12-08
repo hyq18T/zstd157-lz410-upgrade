@@ -7,6 +7,7 @@ ZRAM_DIR=/sys/block/zram0
 ZRAM_DEV=/dev/block/zram0
 PAGE_CLUSTER=0
 DEFAULT_SIZE=17179869184
+MIN_FREE_AFTER_SWAPOFF=1048576
 
 ALGO=$(cat "$BASE/zram_algo" 2>/dev/null)
 case "$ALGO" in
@@ -52,6 +53,33 @@ swap_active() {
 	grep -qw "$ZRAM_DEV" /proc/swaps 2>/dev/null
 }
 
+swap_used_kb() {
+	awk -v dev="$ZRAM_DEV" '$1 == dev { print $4; exit }' /proc/swaps 2>/dev/null
+}
+
+swap_priority() {
+	awk -v dev="$ZRAM_DEV" '$1 == dev { print $5; exit }' /proc/swaps 2>/dev/null
+}
+
+mem_available_kb() {
+	awk '/^MemAvailable:/ { print $2; exit }' /proc/meminfo 2>/dev/null
+}
+
+is_uint() {
+	case "$1" in
+		''|*[!0-9]*) return 1 ;;
+		*) return 0 ;;
+	esac
+}
+
+is_int() {
+	case "$1" in
+		''|-) return 1 ;;
+		*[!0-9-]*) return 1 ;;
+		*) return 0 ;;
+	esac
+}
+
 set_page_cluster() {
 	if [ -w /proc/sys/vm/page-cluster ]; then
 		echo "$PAGE_CLUSTER" > /proc/sys/vm/page-cluster 2>/dev/null && log "page-cluster -> $PAGE_CLUSTER"
@@ -80,10 +108,63 @@ ensure_driver() {
 	return 1
 }
 
-reconfigure() {
-	local i orig_size
+restore_zram() {
+	local orig_algo=$1 orig_size=$2 orig_priority=$3 orig_swapped=$4
 
+	echo 1 > "$ZRAM_DIR/reset" 2>/dev/null
+	if [ -n "$orig_algo" ] && echo "$orig_algo" > "$ZRAM_DIR/comp_algorithm" 2>/dev/null; then
+		log "回滚 comp_algorithm -> $orig_algo"
+	else
+		log "回滚 comp_algorithm 失败（原值：${orig_algo:-unknown}）"
+	fi
+	if [ -n "$orig_size" ] && echo "$orig_size" > "$ZRAM_DIR/disksize" 2>/dev/null; then
+		log "回滚 disksize -> $orig_size"
+	else
+		log "回滚 disksize 失败（原值：${orig_size:-unknown}）"
+		return 1
+	fi
+	if [ "$orig_swapped" != yes ]; then
+		return 0
+	fi
+	if ! mkswap "$ZRAM_DEV" >/dev/null 2>&1; then
+		log "回滚 mkswap 失败"
+		return 1
+	fi
+	if is_int "$orig_priority"; then
+		swapon -p "$orig_priority" "$ZRAM_DEV" 2>/dev/null
+	else
+		swapon "$ZRAM_DEV" 2>/dev/null
+	fi
 	if swap_active; then
+		log "回滚 swapon 成功（priority=${orig_priority:-default}）"
+		return 0
+	fi
+	log "回滚 swapon 失败"
+	return 1
+}
+
+reconfigure() {
+	local i orig_algo orig_size orig_priority orig_swapped used avail required r
+
+	orig_algo=$(current_algo)
+	orig_size=$(cat "$ZRAM_DIR/disksize" 2>/dev/null)
+	orig_priority=$(swap_priority)
+	orig_swapped=no
+	swap_active && orig_swapped=yes
+
+	if [ "$orig_swapped" = yes ]; then
+		used=$(swap_used_kb)
+		avail=$(mem_available_kb)
+		if ! is_uint "$used" || ! is_uint "$avail"; then
+			log "无法读取 swap 使用量或可用内存，跳过 zram0 重建"
+			return 1
+		fi
+		required=$((used + MIN_FREE_AFTER_SWAPOFF))
+		if [ "$avail" -lt "$required" ]; then
+			log "内存余量不足：MemAvailable=${avail}KB，swap已用=${used}KB，至少需要 ${required}KB"
+			log "为避免 swapoff 触发 OOM，跳过 zram0 重建"
+			return 1
+		fi
 		i=0
 		while swap_active && [ "$i" -lt 5 ]; do
 			swapoff "$ZRAM_DEV" 2>/dev/null
@@ -96,36 +177,53 @@ reconfigure() {
 		return 1
 	fi
 
-	orig_size=$(cat "$ZRAM_DIR/disksize" 2>/dev/null)
 	case "$orig_size" in
 		''|*[!0-9]*|0) orig_size=$DEFAULT_SIZE ;;
 	esac
 
 	if ! echo 1 > "$ZRAM_DIR/reset" 2>/dev/null; then
 		log "zram0 reset 失败"
+		restore_zram "$orig_algo" "$orig_size" "$orig_priority" "$orig_swapped"
 		return 1
 	fi
 	if ! echo "$ALGO" > "$ZRAM_DIR/comp_algorithm" 2>/dev/null; then
 		log "comp_algorithm=$ALGO 写入失败"
+		restore_zram "$orig_algo" "$orig_size" "$orig_priority" "$orig_swapped"
 		return 1
 	fi
 	log "comp_algorithm -> $ALGO"
 
 	if ! echo "$orig_size" > "$ZRAM_DIR/disksize" 2>/dev/null; then
 		log "disksize=$orig_size 写入失败"
+		restore_zram "$orig_algo" "$orig_size" "$orig_priority" "$orig_swapped"
 		return 1
 	fi
 	log "disksize -> $orig_size"
 
 	if ! mkswap "$ZRAM_DEV" >/dev/null 2>&1; then
 		log "mkswap 失败"
+		restore_zram "$orig_algo" "$orig_size" "$orig_priority" "$orig_swapped"
 		return 1
 	fi
-	if ! swapon "$ZRAM_DEV" 2>/dev/null; then
+	if is_int "$orig_priority"; then
+		swapon -p "$orig_priority" "$ZRAM_DEV" 2>/dev/null
+	else
+		swapon "$ZRAM_DEV" 2>/dev/null
+	fi
+	if ! swap_active; then
 		log "swapon 失败"
+		restore_zram "$orig_algo" "$orig_size" "$orig_priority" "$orig_swapped"
 		return 1
 	fi
 	log "swapon ok"
+
+	r=$(new_driver_refcnt "$ALGO")
+	if [ -z "$r" ] || [ "$r" -le 1 ]; then
+		log "新驱动 $ALGO-new-generic 未被 zram0 使用（refcnt=${r:-unknown}），回滚"
+		restore_zram "$orig_algo" "$orig_size" "$orig_priority" "$orig_swapped"
+		return 1
+	fi
+	log "新驱动已在服务 zram0（refcnt=$r）"
 	return 0
 }
 
@@ -135,7 +233,6 @@ case "$1" in
 			log "选择的是保持系统默认，page-cluster 与 zram0 算法都不改动"
 			exit 0
 		fi
-		set_page_cluster
 		if [ ! -e "$ZRAM_DIR/comp_algorithm" ]; then
 			log "zram0 未就绪"
 			exit 1
@@ -145,7 +242,11 @@ case "$1" in
 			zstd) NEED=zstd-new-generic ;;
 			*) NEED="" ;;
 		esac
-		ensure_driver
+		if ! ensure_driver; then
+			log "驱动 $NEED 不可用，取消 zram0 切换"
+			exit 1
+		fi
+		set_page_cluster
 		log "目标算法：$ALGO"
 
 		cur=$(current_algo)

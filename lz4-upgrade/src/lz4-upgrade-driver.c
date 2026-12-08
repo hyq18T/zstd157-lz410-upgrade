@@ -5,7 +5,7 @@
  *
  * Registers cra_name "lz4" with cra_driver_name "lz4-new-generic" and
  * cra_priority 100, so new crypto_alloc_base("lz4", ...) lookups from zram
- * select this 1.10.0 implementation instead of the kernel's built-in one.
+ * select this 1.11.1 implementation instead of the kernel's built-in one.
  */
 
 #define LZ4_STATIC_LINKING_ONLY
@@ -126,6 +126,6 @@ module_init(lz4_upgrade_mod_init);
 module_exit(lz4_upgrade_mod_fini);
 
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("Same-name high-priority lz4 1.10.0 crypto driver");
-MODULE_VERSION("1.10.0");
+MODULE_DESCRIPTION("Same-name high-priority lz4 1.11.1 crypto driver");
+MODULE_VERSION("1.11.1");
 MODULE_ALIAS_CRYPTO("lz4");

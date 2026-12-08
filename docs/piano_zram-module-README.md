@@ -1,11 +1,11 @@
-# MI Piano 系统调优 + 压缩算法升级（v2.1，针对 OS4.0.4.0.XOBCN）
+# MI Piano 系统调优 + 压缩算法升级（v2.2.1，针对 OS4.0.4.0.XOBCN）
 
 机型：小米 15 Pro（`2410DPN6CC` / haotian）
 系统：`OS4.0.4.0.XOBCNXM`
 **目标内核：`6.6.118-android15-8-gf72a02f47f4b-abogki551678766-4k`（只认这个 vermagic，换内核需重编）**
 
-安装包：`release/piano_zram_v2.1.zip`
-构建与核验细节见 `docs/v2.1-适配记录.md`。
+安装包：`release/piano_zram_v2.2.1.zip`
+构建与核验细节见 `docs/v2.2-适配记录.md`。
 
 ## 唯一的限制：内核必须是本包编译时的那个
 
@@ -35,7 +35,7 @@ sha256。`verify.sh` 第 0 步用的是同一套写法。
 
 ## v1.9 相对 v1.8 改了什么
 
-1. **两个 `.ko` 全部按新内核重编**（zstd 1.5.7 / lz4 1.10.0，源码与你 GitHub 仓库完全同源，
+1. **两个 `.ko` 全部按新内核重编**（zstd 1.6.0 / lz4 1.11.1，源码与你 GitHub 仓库完全同源，
    一字未改）。v1.8 里那两个是 6.6.77 的，在新内核上 insmod 会被直接拒绝。
 2. **音量键交互改了**：以前是“按音量上就等于选中第一个”，现在是
    **音量上 = 在选项间循环切换，音量下 = 确认当前高亮项**；超时（20s）用当前高亮项。
@@ -61,8 +61,8 @@ sha256。`verify.sh` 第 0 步用的是同一套写法。
 ## 安装（走 Magisk，不走 recovery 直刷）
 
 ```sh
-adb push /d/piano_zram_v2.1.zip /data/local/tmp/
-adb shell su -c 'magisk --install-module /data/local/tmp/piano_zram_v2.1.zip'
+adb push /d/piano_zram_v2.2.1.zip /data/local/tmp/
+adb shell su -c 'magisk --install-module /data/local/tmp/piano_zram_v2.2.1.zip'
 adb reboot
 ```
 
@@ -85,7 +85,7 @@ adb reboot
  20秒未按=当前项
 
 [2/3] 新驱动
- zstd 1.5.7 + lz4 1.10.0
+ zstd 1.6.0 + lz4 1.11.1
  注册高优先级 crypto 驱动
  >1. 启用
   2. 跳过
@@ -104,13 +104,13 @@ adb reboot
 
 | 第 3 项 | zram0 用的算法名 | 压页时实际调用 | 结果 |
 | --- | --- | --- | --- |
-| `lz4` | lz4 | **lz4-new-generic**（lz4 1.10.0） | 用上新实现 |
-| `zstd` | zstd | **zstd-new-generic**（zstd 1.5.7） | 用上新实现 |
+| `lz4` | lz4 | **lz4-new-generic**（lz4 1.11.1） | 用上新实现 |
+| `zstd` | zstd | **zstd-new-generic**（zstd 1.6.0） | 用上新实现 |
 | `不改` | 系统默认 lzo-rle | 内置 `lzo-rle-generic` | 完全不碰 zram 配置 |
 
 两个新驱动（`zstd-new-generic`/`lz4-new-generic`）在第 2 项启用时都会注册，但**只有被 zram0 选中
 的那个算法名才会真正压页**；选 `lz4` 时 zstd 驱动只是挂着没人用，反之亦然。所以 `zstd` 与 `不改`
-的区别是实打实的：前者让 zram0 用 1.5.7 压，后者连算法都不换。
+的区别是实打实的：前者让 zram0 用 1.6.0 压，后者连算法都不换。
 
 顺带修掉两处标签问题（你指出的那个）：
 - 之前“不改”后面的括号里印的是 **zram0 当前的算法**，而当前算法可能正是上一次安装改出来的
@@ -142,7 +142,7 @@ refcnt 实证也照跑（这就是“驱动确实可用但没被用上”），�
 一条命令就能看出新驱动**是不是真的在压页**（refcnt 大于 1 才算在用；8 核机上服务 zram0 的那个约等于 9）：
 
 ```sh
-grep -A5 "zstd-new-generic" /proc/crypto | grep refcnt   # 我们的 1.5.7
+grep -A5 "zstd-new-generic" /proc/crypto | grep refcnt   # 我们的 1.6.0
 grep -A5 "zstd-generic"     /proc/crypto | grep refcnt   # 内置 1.5.2
 ```
 
@@ -186,7 +186,7 @@ echo default > /data/adb/modules/piano_zram/zram_algo && reboot
 - 压缩等级是驱动里写死的 **zstd level 3**（内置用的是它自己的等级），这会同时影响压缩比和 CPU 占用；
   要改就改 `zstd-upgrade/src/zstd-upgrade-driver.c` 里的 `ZSTD_UPGRADE_LEVEL` 重编。
 - 每个 zram 压缩流会 `vmalloc` 一整套 CCtx+DCtx，按 CPU 数叠加，这是相对内置实现的额外常驻内存。
-- 内嵌的 lz4 1.10.0 输出的是**不带长度头**的纯 LZ4 block。同一个 zram 设备自始至终只持有一个 tfm，
+- 内嵌的 lz4 1.11.1 输出的是**不带长度头**的纯 LZ4 block。同一个 zram 设备自始至终只持有一个 tfm，
   所以自洽；但**不要指望新驱动的产物能被内置驱动读懂**（反之亦然）。
 - insmod 内核模块属高风险动作。本包在你没有确认前不会自动装到手机上；第一次建议先手动
   `insmod` + `verify.sh`，确认无误再重启依赖它。
@@ -194,12 +194,12 @@ echo default > /data/adb/modules/piano_zram/zram_algo && reboot
 ## 目录
 
 ```text
-piano-zram-v2.1/
+piano-zram-v2.2/
 ├── docs/piano_zram-module-README.md
-├── docs/v2.1-适配记录.md
+├── docs/v2.2-适配记录.md
 ├── build/
 │   ├── BUILD-6.6.118.sh          重编两个 .ko 的封装脚本
 │   └── pack.sh                   打包脚本
 ├── magisk/piano_zram/            模块内容（与 zip 内布局一致）
-└── release/piano_zram_v2.1.zip   通过 GitHub Release 分发
+└── release/piano_zram_v2.2.1.zip 发布资产
 ```

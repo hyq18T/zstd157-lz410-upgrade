@@ -1,5 +1,5 @@
 #!/bin/sh
-# 为小米 15 Pro 当前内核重新编译 zstd 1.5.7 + lz4 1.10.0 两个 .ko
+# 为小米 15 Pro 当前内核重新编译 zstd 1.6.0 + lz4 1.11.1 两个 .ko
 #
 # 用法（在 WSL Ubuntu 里）：
 #   sh BUILD-6.6.118.sh /path/to/zstd157-lz410-upgrade /path/to/kernel-headers

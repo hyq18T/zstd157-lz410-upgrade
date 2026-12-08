@@ -84,8 +84,12 @@ load_piano() {
 
 load_drivers() {
 	log "== 加载压缩算法升级驱动（第 2 项已启用）=="
-	sh "$MODDIR/bin/zstd-upgrade.sh" load >>"$LOG" 2>&1
+	if ! sh "$MODDIR/bin/zstd-upgrade.sh" load >>"$LOG" 2>&1; then
+		log "驱动加载失败"
+		return 1
+	fi
 	log "驱动加载流程结束"
+	return 0
 }
 
 switch_zram() {
@@ -106,11 +110,10 @@ switch_zram() {
 	sleep 15
 
 	log "== zram0 切换 $ALGO（仅执行一次）=="
-	sh "$MODDIR/bin/zram-algo.sh" apply >>"$LOG" 2>&1
-	if grep -q "\[$ALGO\]" /sys/block/zram0/comp_algorithm 2>/dev/null; then
+	if sh "$MODDIR/bin/zram-algo.sh" apply >>"$LOG" 2>&1; then
 		log "zram0 $ALGO 切换完成"
 	else
-		log "zram0 $ALGO 切换未生效，本次开机不再重复执行"
+		log "zram0 $ALGO 切换失败；zram-algo.sh 已回滚，本次开机不再重复执行"
 	fi
 	log "zram0 切换流程结束"
 }
@@ -156,7 +159,10 @@ fi
 
 # 第 2 项决定要不要新驱动；第 3 项只决定 zram0 用哪个算法，两者互不牵连
 if [ "$ZRAM_ON" = yes ]; then
-	load_drivers
+	if ! load_drivers; then
+		log "新驱动不可用，跳过 zram0 切换"
+		exit 0
+	fi
 	if [ "$ALGO" = default ]; then
 		log "第 3 项选了不改算法：zram0 保持系统默认，不重建、不改 page-cluster、不覆盖 perfinit.conf"
 	else

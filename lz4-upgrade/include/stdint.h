@@ -2,7 +2,7 @@
 #define LZ4_UPGRADE_STDINT_H
 
 /*
- * Minimal stdint.h shim for lz4 1.10.0 when compiled as a Linux kernel
+ * Minimal stdint.h shim for lz4 1.11.1 when compiled as a Linux kernel
  * module. Kernel headers do not ship a userspace-style stdint.h.
  */
 

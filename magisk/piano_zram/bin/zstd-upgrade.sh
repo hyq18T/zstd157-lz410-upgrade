@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Control script for zstd 1.5.7 + lz4 1.10.0 upgrade.
+# Control script for zstd 1.6.0 + lz4 1.11.1 upgrade.
 # Usage: sh zstd-upgrade.sh {status|load|unload}
 
 MODDIR=${0%/*}
@@ -23,8 +23,20 @@ load_algo() {
 	module_pat=$3
 	driver=$4
 	if module_is_loaded "$module_pat"; then
-		echo "[$label] already loaded"
-		return 0
+		if crypto_driver "$driver" | grep -q "driver[[:space:]]*: $driver"; then
+			echo "[$label] already loaded, $driver registered"
+			return 0
+		fi
+		echo "[$label] module loaded but $driver missing; reloading"
+		if [ "$label" = lz4-upgrade ]; then
+			rmmod lz4_upgrade 2>/dev/null || rmmod lz4-upgrade 2>/dev/null
+		else
+			rmmod zstd_upgrade 2>/dev/null || rmmod zstd-upgrade 2>/dev/null
+		fi
+		if module_is_loaded "$module_pat"; then
+			echo "[$label] rmmod failed"
+			return 1
+		fi
 	fi
 	if [ ! -f "$ko" ]; then
 		echo "[$label] missing $ko"

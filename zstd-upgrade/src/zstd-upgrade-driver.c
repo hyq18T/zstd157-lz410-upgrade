@@ -5,7 +5,7 @@
  *
  * Registers cra_name "zstd" with cra_driver_name "zstd-new-generic" and
  * cra_priority 100, so new crypto_alloc_base("zstd", ...) lookups from zram
- * select this 1.5.7 implementation instead of the kernel's built-in one.
+ * select this 1.6.0 implementation instead of the kernel's built-in one.
  */
 
 #define ZSTD_STATIC_LINKING_ONLY
@@ -128,6 +128,6 @@ module_init(zstd_upgrade_mod_init);
 module_exit(zstd_upgrade_mod_fini);
 
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("Same-name high-priority zstd 1.5.7 crypto driver");
-MODULE_VERSION("1.5.7");
+MODULE_DESCRIPTION("Same-name high-priority zstd 1.6.0 crypto driver");
+MODULE_VERSION("1.6.0");
 MODULE_ALIAS_CRYPTO("zstd");

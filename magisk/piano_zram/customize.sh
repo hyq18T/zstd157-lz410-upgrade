@@ -16,6 +16,37 @@ print_modname() {
 	ui_print "====================="
 }
 
+config_default() {
+	local id=$1 key=$2 fallback=$3 old="/data/adb/modules/$id/$2"
+	if [ -r "$old" ]; then
+		cat "$old"
+	else
+		echo "$fallback"
+	fi
+}
+
+flag_default() {
+	local id=$1 key=$2 fallback=$3
+	local old="/data/adb/modules/$id/$key"
+	if [ -e "$old" ]; then
+		if [ -s "$old" ]; then
+			cat "$old"
+		else
+			echo 1
+		fi
+		return 0
+	fi
+	echo "$fallback"
+}
+
+add_desc() {
+	if [ -n "$DESC" ]; then
+		DESC="$DESC + $1"
+	else
+		DESC="$1"
+	fi
+}
+
 # ---------- 音量键：上=切换 下=确认 超时=当前项 ----------
 
 key_begin() {
@@ -52,7 +83,8 @@ pick_show() {
 
 # 结果写入 PICKED（1-based）
 pick_option() {
-	local o cur=1 up dn nu nd adv t=1
+	local o cur=$1 up dn nu nd adv t=1
+	shift
 
 	PICK_N=0
 	for o in "$@"; do
@@ -61,13 +93,13 @@ pick_option() {
 	done
 
 	if [ "$PICK_KEYS_OK" != 1 ]; then
-		PICKED=1
-		eval "o=\$PICK_OPT_1"
+		PICKED=$cur
+		eval "o=\$PICK_OPT_$PICKED"
 		ui_print " ! 无getevent 用:$o"
 		return 0
 	fi
 
-	pick_show 1
+	pick_show "$cur"
 	ui_print " 上:切换 下:确认"
 	ui_print " ${PICK_TIMEOUT}秒未按=当前项"
 
@@ -164,18 +196,29 @@ on_install() {
 	[ -n "$DEF_ALGO" ] || DEF_ALGO=lzo-rle
 	CUR_ALGO=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' /sys/block/zram0/comp_algorithm 2>/dev/null)
 	[ -n "$CUR_ALGO" ] || CUR_ALGO=未知
+	# 1=启用，2=跳过。旧模块缺失的选项默认跳过，全新安装默认启用。
+	OLD_DEFAULT_PICK=1
+	[ -d /data/adb/modules/piano_zram ] && OLD_DEFAULT_PICK=2
+	OLD_PIANO=$(flag_default piano_zram enable_piano "$OLD_DEFAULT_PICK")
+	OLD_ZRAM=$(flag_default piano_zram enable_zram "$OLD_DEFAULT_PICK")
+	OLD_ALGO=$(config_default piano_zram zram_algo default)
+	case "$OLD_ALGO" in
+		lz4) OLD_ALGO_PICK=1 ;;
+		zstd) OLD_ALGO_PICK=2 ;;
+		*) OLD_ALGO_PICK=3 ;;
+	esac
 
 	ui_print ""
 	ui_print "[1/3] MI Piano 调优"
 	ui_print " VM/IO/F2FS 参数调优"
-	pick_option " 启用" " 跳过"
+	pick_option "$OLD_PIANO" " 启用" " 跳过"
 	[ "$PICKED" = 1 ] && touch "$MODPATH/enable_piano"
 
 	ui_print ""
 	ui_print "[2/3] 新驱动"
-	ui_print " zstd 1.5.7 + lz4 1.10.0"
+	ui_print " zstd 1.6.0 + lz4 1.11.1"
 	ui_print " 注册高优先级 crypto 驱动"
-	pick_option " 启用" " 跳过"
+	pick_option "$OLD_ZRAM" " 启用" " 跳过"
 	[ "$PICKED" = 1 ] && touch "$MODPATH/enable_zram"
 
 	DESC=""
@@ -188,7 +231,7 @@ on_install() {
 		ui_print " 新驱动照上面选择加载"
 		ui_print " 系统默认:$DEF_ALGO"
 		ui_print " 当前显示:$CUR_ALGO"
-		pick_option " lz4" " zstd" " 不改(回/留$DEF_ALGO)"
+		pick_option "$OLD_ALGO_PICK" " lz4" " zstd" " 不改(回/留$DEF_ALGO)"
 		case "$PICKED" in
 			1) ALGO=lz4 ;;
 			2) ALGO=zstd ;;
@@ -197,10 +240,10 @@ on_install() {
 		echo "$ALGO" > "$MODPATH/zram_algo"
 		if [ "$ALGO" = default ]; then
 			rm -rf "$MODPATH/system_ext"
-			DESC="$DESC + 新驱动(已载) zram0不改"
+			add_desc "新驱动(已载) zram0不改"
 		else
 			sed -i "s/\"comp_algo\": \"[^\"]*\"/\"comp_algo\": \"$ALGO\"/" "$MODPATH/system_ext/etc/perfinit.conf"
-			DESC="$DESC + 新驱动 zram0=$ALGO"
+			add_desc "新驱动 zram0=$ALGO"
 		fi
 	else
 		echo default > "$MODPATH/zram_algo"

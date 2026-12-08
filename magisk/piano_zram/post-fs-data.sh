@@ -36,7 +36,10 @@ fi
 # 抢在它前面注册，zram0 第一次建起来就直接命中新驱动，不需要事后 swap 重建。
 # （万一还是晚于 zram0 创建，service.sh 里的 zram-algo.sh 会按 refcnt 判断并强制重建）
 log "== 注册 zstd/lz4 新驱动 =="
-sh "$MODDIR/bin/zstd-upgrade.sh" load >>"$LOG" 2>&1
+if ! sh "$MODDIR/bin/zstd-upgrade.sh" load >>"$LOG" 2>&1; then
+	log "新驱动加载失败，跳过 perfinit.conf 覆盖与 zram0 算法切换"
+	exit 0
+fi
 
 ALGO=$(cat "$MODDIR/zram_algo" 2>/dev/null)
 case "$ALGO" in

@@ -1,2 +1,3 @@
 *.ko
 release/*.zip
+.archive/

@@ -1,4 +1,4 @@
-# zstd 1.5.7 + lz4 1.10.0 内核压缩算法升级模块
+# zstd 1.6.0 + lz4 1.11.1 内核压缩算法升级模块
 
 面向小米 15 Pro（haotian / 2410DPN6CC，HyperOS `OS4.0.4.0.XOBCNXM`，内核
 `6.6.118-android15-8-gf72a02f47f4b-abogki551678766-4k`）构建的 Magisk 内核模块源码。
@@ -6,11 +6,11 @@
 
 | 算法 | 驱动名 | priority | 内嵌版本 |
 | --- | --- | --- | --- |
-| zstd | `zstd-new-generic` | 100 | 1.5.7 |
-| lz4 | `lz4-new-generic` | 100 | 1.10.0 |
+| zstd | `zstd-new-generic` | 100 | 1.6.0 |
+| lz4 | `lz4-new-generic` | 100 | 1.11.1 |
 
 本仓库只包含源码、模块脚本与构建工具，**不包含编译后的 `.ko` 与 Magisk 安装包**
-（`.ko` 只对特定内核有效，见 `release/SHA256SUMS-v2.1.txt` 记录的产物指纹）。
+（`.ko` 只对特定内核有效，见 `release/SHA256SUMS-v2.2.1.txt` 记录的产物指纹）。
 
 ## 原理
 
@@ -68,18 +68,20 @@ vermagic 或符号 CRC 不符时 `insmod` 必被拒（`-ENOEXEC`），装上等�
 ## 目录结构
 
 ```text
-zstd-upgrade/            zstd 1.5.7 内核适配源码 + crypto 驱动 + 构建脚本
-lz4-upgrade/             lz4 1.10.0 源码 + crypto 驱动 + 构建脚本
-magisk/piano_zram/       v2.1 模块脚本（安装菜单/开机流程/内核闸门/验证）
+zstd-upgrade/            zstd 1.6.0 内核适配源码 + crypto 驱动 + 构建脚本
+lz4-upgrade/             lz4 1.11.1 源码 + crypto 驱动 + 构建脚本
+magisk/piano_zram/       v2.2 模块脚本（安装菜单/开机流程/内核闸门/验证）
 build/
   BUILD-6.6.118.sh       两个 .ko 的构建封装（含换内核检查清单）
   pack.sh                打模块 zip（python3，写入 unix 权限位、条目确定性）
 release/
-  SHA256SUMS-v2.1.txt    v2.1 交付物的指纹（zip 与 .ko 本体不入库）
+  SHA256SUMS-v2.2.1.txt  v2.2.1 交付物的指纹（zip 与 .ko 本体不入库）
 docs/
   piano_zram-module-README.md
                            模块安装、目录和使用说明
-  v2.1-适配记录.md        当前系统真机适配、CRC 核验和完整性验证记录
+  v2.2-适配记录.md        当前系统真机适配、CRC 核验和完整性验证记录
+  v2.2.1-修复与验证记录.md
+                           v2.2.1 安全性修复与最终真机验证结果
 tools/generate_zstd_linux.py
                            用上游 freestanding.py 把官方 zstd 生成内核版
 ```
@@ -95,7 +97,7 @@ sh build/BUILD-6.6.118.sh /path/to/本仓库 /path/to/kernel-headers
 ```
 
 产物落在 `$OUT/zstd/zstd-upgrade.ko` 与 `$OUT/lz4/lz4-upgrade.ko`。
-已实测该脚本可复现出与 v2.1 交付版逐字节一致的 `.ko`。
+已实测该脚本可复现出与 v2.2 交付版逐字节一致的 `.ko`。
 
 换内核时的检查清单（写在 `build/BUILD-6.6.118.sh` 注释里）：
 
@@ -114,7 +116,7 @@ sh build/BUILD-6.6.118.sh /path/to/本仓库 /path/to/kernel-headers
 打包成可安装 zip：
 
 ```sh
-sh build/pack.sh            # 生成 release/piano_zram_v2.1.zip
+sh build/pack.sh            # 生成 release/piano_zram_v2.2.1.zip
 ```
 
 zip 里文件位于根目录、无 `META-INF`，走 Magisk（管理器或 `magisk --install-module`）安装；
@@ -123,8 +125,8 @@ zip 里文件位于根目录、无 `META-INF`，走 Magisk（管理器或 `magis
 ## 安装与验证
 
 ```sh
-adb push piano_zram_v2.1.zip /data/local/tmp/
-adb shell su -c 'magisk --install-module /data/local/tmp/piano_zram_v2.1.zip'
+adb push piano_zram_v2.2.1.zip /data/local/tmp/
+adb shell su -c 'magisk --install-module /data/local/tmp/piano_zram_v2.2.1.zip'
 adb reboot
 adb shell su -c 'sh /data/adb/modules/piano_zram/bin/verify.sh'
 ```
@@ -148,7 +150,7 @@ adb shell su -c 'sh /data/adb/modules/piano_zram/bin/verify.sh'
   且除 zram 外没有别的持有者，实际影响面就是 zram。
 - zstd 侧硬编码 level 3（`ZSTD_UPGRADE_LEVEL`），与内置实现的级别不同，压缩比与 CPU 占用都会变；
   且每个 tfm 会 `vmalloc` 一整套 CCtx+DCtx，按 CPU 数叠加，是额外的常驻内存。
-- 内嵌 lz4 1.10.0 输出不带长度头的纯 LZ4 block，与内置驱动的产物**不互通**；
+- 内嵌 lz4 1.11.1 输出不带长度头的纯 LZ4 block，与内置驱动的产物**不互通**；
   同一个 zram 设备自始至终只持有一个 tfm，所以自洽，但不要跨驱动混用数据。
 - zram0 切换是 `swapoff → reset → 设算法 → disksize → mkswap → swapon`，中途失败（常见于
   `swapoff` 因内存吃紧失败）会留一个本次开机没有交换的状态，补救是重跑 `zram-algo.sh apply` 或重启。

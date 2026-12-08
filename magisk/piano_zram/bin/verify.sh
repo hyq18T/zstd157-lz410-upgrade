@@ -9,6 +9,7 @@ CTRL=/sys/class/zram-control
 ZDRIVER=zstd-new-generic
 LDRIVER=lz4-new-generic
 pass=1
+TEST_TMP=/data/local/tmp/piano_zram_verify
 
 module_is_loaded() {
 	grep -Eq "$1" /proc/modules 2>/dev/null
@@ -27,15 +28,51 @@ ko_vermagic() {
 	grep -ao 'vermagic=[^ ]*' "$1" 2>/dev/null | sed -n 's/^vermagic=//p' | head -1
 }
 
+cleanup_zram() {
+	if [ -n "$zram_no" ]; then
+		echo 1 > "/sys/block/zram$zram_no/reset" 2>/dev/null
+		echo "$zram_no" > "$CTRL/hot_remove" 2>/dev/null
+		echo "临时 zram$zram_no 已移除"
+		zram_no=""
+	fi
+	rm -rf "$TEST_TMP"
+}
+
+roundtrip() {
+	local dev=$1 label=$2 src="$TEST_TMP/source.bin" back="$TEST_TMP/back.bin"
+	local before after
+	dd if=/dev/urandom of="$src" bs=4096 count=1024 2>/dev/null
+	dd if="$src" of="$dev" bs=4096 2>/dev/null
+	sync
+	dd if="$dev" of="$back" bs=4096 count=1024 2>/dev/null
+	before=$(sha256sum "$src" | awk '{print $1}')
+	after=$(sha256sum "$back" | awk '{print $1}')
+	if [ -n "$before" ] && [ "$before" = "$after" ]; then
+		echo "$label roundtrip: PASS (4 MiB sha256=$before)"
+		return 0
+	fi
+	echo "$label roundtrip: FAIL (before=${before:-unknown}, after=${after:-unknown})"
+	return 1
+}
+
+trap cleanup_zram EXIT HUP INT TERM
+mkdir -p "$TEST_TMP"
+
 echo "=== 0. 模块与当前内核是否匹配 ==="
 KREL=$(uname -r)
 echo "运行内核: $KREL"
 for kf in "$ZKO" "$LKO"; do
 	vm=$(ko_vermagic "$kf")
 	case "$vm" in
-		"$KREL "*) echo "OK   ${kf##*/}: vermagic 匹配" ;;
-		"") echo "FAIL ${kf##*/}: 读不到 vermagic" ;;
-		*) echo "FAIL ${kf##*/}: vermagic=$vm 与运行内核不一致，insmod 会被拒绝" ;;
+		"$KREL") echo "OK   ${kf##*/}: vermagic 匹配" ;;
+		"")
+			echo "FAIL ${kf##*/}: 读不到 vermagic"
+			pass=0
+			;;
+		*)
+			echo "FAIL ${kf##*/}: vermagic=$vm 与运行内核 $KREL 不一致"
+			pass=0
+			;;
 	esac
 done
 
@@ -46,8 +83,8 @@ ALGO=$(cat "$BASE/zram_algo" 2>/dev/null)
 echo "zram_algo: $ALGO"
 if module_is_loaded '^zstd(_|-)?upgrade '; then echo "zstd module: loaded"; else echo "zstd module: not loaded"; fi
 if module_is_loaded '^lz4(_|-)?upgrade '; then echo "lz4 module: loaded"; else echo "lz4 module: not loaded"; fi
-grep -m1 -a "1.5.7" "$ZKO" >/dev/null 2>&1 && echo "zstd ko 内嵌版本: 1.5.7"
-grep -m1 -a "1.10.0" "$LKO" >/dev/null 2>&1 && echo "lz4 ko 内嵌版本: 1.10.0"
+grep -m1 -a "1.6.0" "$ZKO" >/dev/null 2>&1 && echo "zstd ko 内嵌版本: 1.6.0"
+grep -m1 -a "1.11.1" "$LKO" >/dev/null 2>&1 && echo "lz4 ko 内嵌版本: 1.11.1"
 
 echo
 echo "=== 1b. 第 2 项（新驱动）是否启用 ==="
@@ -112,6 +149,7 @@ if echo zstd > "$dev/comp_algorithm" 2>/dev/null; then
 		echo "proof: FAIL (refcnt 未增加，实际用的是内置旧版)"
 		pass=0
 	fi
+	roundtrip /dev/block/zram$zram_no zstd || pass=0
 else
 	echo "proof: FAIL (无法在 zram$zram_no 上选择 zstd)"
 	pass=0
@@ -129,13 +167,12 @@ if echo lz4 > "$dev/comp_algorithm" 2>/dev/null; then
 		echo "proof: FAIL (refcnt 未增加，实际用的是内置旧版)"
 		pass=0
 	fi
+	roundtrip /dev/block/zram$zram_no lz4 || pass=0
 else
 	echo "proof: FAIL (无法在 zram$zram_no 上选择 lz4)"
 	pass=0
 fi
-echo 1 > "$dev/reset" 2>/dev/null
-echo "$zram_no" > "$CTRL/hot_remove" 2>/dev/null
-echo "临时 zram$zram_no 已移除"
+cleanup_zram
 
 echo
 echo "=== 4. perfinit.conf 覆盖 ==="

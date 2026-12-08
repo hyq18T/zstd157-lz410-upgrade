@@ -9,7 +9,23 @@
 set -e
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 MOD="$ROOT/magisk/piano_zram"
-OUT="${1:-$ROOT/release/piano_zram_v2.1.zip}"
+OUT="${1:-$ROOT/release/piano_zram_v2.2.1.zip}"
+ZKO="$MOD/bin/zstd-upgrade.ko"
+LKO="$MOD/bin/lz4-upgrade.ko"
+
+[ -f "$ZKO" ] || { echo "missing $ZKO" >&2; exit 1; }
+[ -f "$LKO" ] || { echo "missing $LKO" >&2; exit 1; }
+
+ZVM=$(grep -ao 'vermagic=[^ ]*' "$ZKO" | head -1 | sed 's/^vermagic=//')
+LVM=$(grep -ao 'vermagic=[^ ]*' "$LKO" | head -1 | sed 's/^vermagic=//')
+[ -n "$ZVM" ] || { echo "zstd-upgrade.ko has no vermagic" >&2; exit 1; }
+[ "$ZVM" = "$LVM" ] || { echo "module vermagic mismatch: $ZVM != $LVM" >&2; exit 1; }
+
+ZV=$(strings "$ZKO" | grep -x 'version=1\.6\.0' | head -1)
+LV=$(strings "$LKO" | grep -x 'version=1\.11\.1' | head -1)
+[ -n "$ZV" ] || { echo "zstd-upgrade.ko is not 1.6.0" >&2; exit 1; }
+[ -n "$LV" ] || { echo "lz4-upgrade.ko is not 1.11.1" >&2; exit 1; }
+echo "preflight: zstd=1.6.0 lz4=1.11.1 vermagic=$ZVM"
 
 python3 - "$MOD" "$OUT" <<'PY'
 import os, sys, zipfile

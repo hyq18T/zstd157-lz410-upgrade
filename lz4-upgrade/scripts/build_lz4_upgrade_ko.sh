@@ -4,7 +4,7 @@
 # Build lz4-upgrade.ko for Xiaomi 15 Pro (haotian / 2410DPN6CC,
 # kernel 6.6.118-android15-8-gf72a02f47f4b-abogki551678766-4k).
 #
-# The module embeds lz4 1.10.0 and registers it as cra_name "lz4" /
+# The module embeds lz4 1.11.1 and registers it as cra_name "lz4" /
 # cra_driver_name "lz4-new-generic" with cra_priority 100. The kernel's
 # built-in lz4 stays untouched.
 
